@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>התקציב שלנו</title>
+<style>
+:root{--bg:#f2f5f4;--card:#fff;--ink:#17302b;--mut:#647772;--line:#dbe4e1;--ac:#0f6b5c;--good:#137a4b;--bad:#b3362c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101a18;--card:#182522;--ink:#e6efec;--mut:#9bb0aa;--line:#2c3d39;--ac:#3fae97;--good:#55c98c;--bad:#f0837a;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px Heebo,Arial,sans-serif;padding-bottom:90px}
+main,header{max-width:900px;margin:auto;padding:10px 14px}
+header,nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px}
+button{cursor:pointer}button.on,.main{background:var(--ac);color:#fff;border-color:var(--ac)}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0;overflow-x:auto}
+h2{font-size:1.05rem;margin:0 0 8px}table{width:100%;border-collapse:collapse}
+td,th{border-bottom:1px solid var(--line);padding:6px 3px;text-align:right}td input{width:84px}
+.total td{font-weight:700;background:var(--bg)}.big{font-size:2.6rem;font-weight:800}
+.good{color:var(--good)}.bad{color:var(--bad)}small{color:var(--mut)}
+.add{position:fixed;bottom:16px;left:16px;padding:14px 22px;border-radius:40px;font-weight:700}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(94vw,380px)}
+dialog>form{display:grid;gap:10px}
+.pie{width:170px;height:170px;border-radius:50%}.dot{display:inline-block;width:10px;height:10px;margin-left:5px}
+.bars{display:flex;gap:10px;height:170px;align-items:end}.bars>div{flex:1;text-align:center;font-size:12px}
+.bars i{display:inline-block;width:40%;background:var(--good);vertical-align:bottom}.bars i+i{background:var(--bad)}
+#gate{position:fixed;inset:0;background:var(--bg);z-index:5;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;text-align:center;padding:20px}#gate[hidden]{display:none}
+</style>
+</head>
+<body>
+<div id="gate" hidden><h1>התקציב שלנו</h1><p>לכל משפחה תקציב פרטי משלה.</p><button class="main" id="enter">כניסה עם Google</button></div>
+<header><b style="font-size:1.3rem">התקציב שלנו</b>
+<select id="mm"></select><select id="yy"></select><span id="sync"></span></header>
+<main><nav id="nav"></nav><div id="view"></div></main>
+<button class="main add" id="addBtn">+ תנועה</button>
+<dialog id="dlg"><form id="f" method="dialog">
+<h2>תנועה</h2>
+<input name="a" type="number" step="0.01" min="0.01" inputmode="decimal" placeholder="סכום ₪" required>
+<select name="io"><option value="e">הוצאה</option><option value="i">הכנסה</option></select>
+<select name="t"><option value="v">משתנה</option><option value="f">קבוע</option></select>
+<select name="c" required></select>
+<select name="w"></select>
+<input name="d" type="date" required><input name="n" placeholder="הערה">
+<div class="row"><button class="main">שמירה</button><button type="button" onclick="dlg.close()">ביטול</button></div>
+</form></dialog>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ===== לסנכרון ענן: החליפו את null באובייקט firebaseConfig מהקונסול =====
+const FIREBASE_CONFIG = {apiKey:"AIzaSyCM072m8R4fkxn4k-XJZp0xox4GmI8Tp4A",authDomain:"family-budget-58365.firebaseapp.com",projectId:"family-budget-58365",storageBucket:"family-budget-58365.firebasestorage.app",messagingSenderId:"230591036411",appId:"1:230591036411:web:3e1b2b141932eff43ba95e"};
+
+const G={if:'הכנסות קבועות',iv:'הכנסות משתנות',ef:'הוצאות קבועות',ev:'הוצאות משתנות'};
+const D={
+if:'משכורות,ביטוח לאומי,פנסיה,הכנסות מנכסים,הכנסה ממקורות פיננסיים,אחר',
+iv:'מענקים,רווחים שונים,פיצויים (פיצויי פרישה),קופות גמל,קרנות השתלמות,ירושה,החזרי ביטוח,אחר',
+ef:'טלפונים (רגילים וניידים),גז,חשמל,מים,ארנונה / שכר דירה / ועד בית,משכנתא,עוזרת,כבלים,מנוי לעיתון,מטפלת,מעון/גן,ביה"ס,חוגים,מזונות,תמיכה בבני משפחה,החזר הלוואות וחובות,קופ"ח,ביטוח חיים/בריאות,ביטוח נכסים,ביטוח רכב,קופת גמל,תכניות חיסכון,אחר',
+ev:'מזון ומכולת,סיגריות,שמרטף,מתנות,דלק,אחזקת בית ותיקונים,תיקוני רכב,נסיעות וחופשות,תרופות,חוגים,ספרים/דיסקים/מיחשוב,דמי כיס,ביגוד והנעלה,מספרה,קוסמטיקה,בילויים,אחר'};
+const $=id=>document.getElementById(id), KEY='budget-v1', now=new Date();
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=n=>'<bdi>'+Math.round(n).toLocaleString('he-IL')+' ₪</bdi>';
+const sum=a=>a.reduce((s,x)=>s+(+x||0),0);
+let data={}, col=null, user=null, tab='sum';
+try{data=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+
+function merge(a,b){for(const k in b){const v=b[k];
+ if(k==='__proto__')continue;
+ a[k]=v&&typeof v==='object'?merge(a[k]||{},v):v}return a}
+function save(id,patch){
+ if(FIREBASE_CONFIG){
+  if(!col)return alert('צריך להתחבר קודם');
+  col.doc(id).set(patch,{merge:true}).catch(e=>alert('השמירה נכשלה: '+e.message));
+ }else{data[id]=merge(data[id]||{},patch);
+  try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){alert('אין מקום לשמירה')}
+  render()}
+}
+function names(){const v=f.w.value;f.w.innerHTML=[data.settings?.n1||'אביתר',data.settings?.n2||'נעם','משותף'].map(n=>`<option>${esc(n)}</option>`).join('');if(v)f.w.value=v}
+const month=()=>yy.value+'-'+mm.value;
+const prevMonth=(m,n=1)=>{const [y,mo]=m.split('-').map(Number),d=new Date(y,mo-1-n,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+function cats(){const o={};for(const g in D)D[g].split(',').forEach((n,i)=>o[g+i]={n,g});return merge(o,structuredClone(data.settings?.cats||{}))}
+const txs=m=>Object.entries(data[m]?.tx||{}).filter(x=>x[1]).map(([id,t])=>({...t,id}));
+function calc(m){const C=cats(),a={},p=data[m]?.plan||{},g={if:0,iv:0,ef:0,ev:0},pg={...g};
+ for(const t of txs(m))if(C[t.c]){a[t.c]=(a[t.c]||0)+ +t.a;g[C[t.c].g]+=+t.a}
+ for(const c in p)if(C[c])pg[C[c].g]+=+p[c]||0;
+ return{C,a,p,g,pg,inc:g.if+g.iv,exp:g.ef+g.ev}}
+
+function table(g,s){const rows=Object.entries(s.C).filter(([id,c])=>c.g===g&&(!c.h||s.a[id]));
+ const inc=g[0]==='i', row=(n,p,a,extra='')=>{const d=inc?a-p:p-a;return `<tr ${extra}><td>${n}</td><td>`};
+ return `<section><h2>${G[g]}</h2><table><tr><th>סעיף<th>מתוכנן<th>בפועל<th>הפרש</tr>`+rows.map(([id,c])=>{
+  const p=+s.p[id]||0,a=s.a[id]||0,d=inc?a-p:p-a;
+  return `<tr><td>${esc(c.n)}${g==='ev'&&p&&a>p?' <b class="bad">⚠ חריגה</b>':''}<td><input type="number" min="0" data-plan="${esc(id)}" value="${p||''}" aria-label="יעד ${esc(c.n)}"><td><b>${fmt(a)}</b><td class="${p&&d<0?'bad':''}">${p?fmt(d):''}`}).join('')+
+ `<tr class="total"><td>סה"כ<td>${fmt(s.pg[g])}<td>${fmt(s.g[g])}<td></table></section>`}
+
+function summary(s,m){
+ const bal=s.inc-s.exp, goal=+(data[m]?.goal??data.settings?.goal??0);
+ const saved=sum(txs(m).filter(t=>t.c==='ef21').map(t=>t.a));
+ const free=bal-Math.max(0,goal-saved), planned=s.pg.ef+s.pg.ev, base=planned||s.inc, pct=base?Math.round(s.exp/base*100):0;
+ const over=Object.keys(s.p).filter(c=>s.C[c]?.g==='ev'&&s.p[c]>0&&(s.a[c]||0)>s.p[c]);
+ const colors=['#0f6b5c','#e0a100','#4472c4','#c0504d','#8064a2','#4bacc6','#f07c32','#8c8c8c'];
+ let parts=Object.entries(s.a).filter(([c,v])=>s.C[c].g[0]==='e'&&v>0).sort((x,y)=>y[1]-x[1]).map(([c,v])=>[s.C[c].n+(s.C[c].g==='ef'?' (קבוע)':''),v]);
+ if(parts.length>8)parts=[...parts.slice(0,7),['שאר הסעיפים',sum(parts.slice(7).map(x=>x[1]))]];
+ let at=0;const stops=parts.map(([,v],i)=>`${colors[i]} ${at}% ${at+=v/s.exp*100}%`);
+ const months=[5,4,3,2,1,0].map(n=>{const k=prevMonth(m,n);return{k,...calc(k)}}), max=Math.max(1,...months.flatMap(x=>[x.inc,x.exp]));
+ return `<section><small>יתרה (הכנסות פחות הוצאות)</small>
+ <div class="big ${bal<0?'bad':'good'}">${fmt(bal)}</div>
+ <b class="${free<0?'bad':'good'}">${free<0?'✖ מאזן שלילי אחרי יעד החיסכון':'✔ מאזן חיובי'}: ${fmt(free)} פנוי</b>
+ <p>סה"כ הכנסות: <b>${fmt(s.inc)}</b><br>סה"כ הוצאות: <b>${fmt(s.exp)}</b></p>
+ ${base?`<div>ניצול ${planned?'התקציב המתוכנן':'ההכנסות'}: <b class="${pct>100?'bad':''}">${pct}%</b></div><progress max="100" value="${Math.min(pct,100)}" style="width:100%"></progress>`:''}
+ <p>יעד חיסכון חודשי: <input type="number" min="0" id="goal" value="${goal||''}"><br><small>תנועות ב"תכניות חיסכון" נספרות כחלק מהיעד.</small></p></section>
+ ${over.length?`<section class="bad" role="alert"><h2>⚠ חריגה בהוצאות משתנות</h2>${over.map(c=>`<div>${esc(s.C[c].n)}: ${fmt(s.a[c]-s.p[c])} מעל היעד</div>`).join('')}</section>`:''}
+ <section><h2>חלוקת ההוצאות</h2>${parts.length?`<div class="row"><div class="pie" style="background:conic-gradient(${stops})"></div><div>${parts.map(([n,v],i)=>`<div><span class="dot" style="background:${colors[i]}"></span>${esc(n)} ${fmt(v)}</div>`).join('')}</div></div>`:'עוד אין הוצאות החודש. לחצו "+ תנועה".'}</section>
+ <section><h2>הכנסות (ירוק) מול הוצאות (אדום)</h2><div class="bars">${months.map(x=>`<div title="הכנסות ${Math.round(x.inc)}, הוצאות ${Math.round(x.exp)}"><i style="height:${x.inc/max*140}px"></i><i style="height:${x.exp/max*140}px"></i><br>${x.k.slice(5)}/${x.k.slice(2,4)}</div>`).join('')}</div></section>`}
+
+function render(){
+ $('nav').innerHTML=Object.entries({sum:'סיכום',i:'הכנסות',e:'הוצאות',tx:'תנועות',set:'הגדרות'}).map(([k,v])=>`<button data-tab="${k}" class="${tab===k?'on':''}">${v}</button>`).join('');
+ const m=month(),s=calc(m);let h='';
+ if(tab==='sum')h=summary(s,m);
+ if(tab==='i'||tab==='e')h=`<p><button data-act="copy">העתקת יעדים מהחודש הקודם</button></p>`+table(tab+'f',s)+table(tab+'v',s)+`<section><h2>סה"כ ${tab==='i'?'הכנסות':'הוצאות'}: ${fmt(tab==='i'?s.inc:s.exp)}</h2></section>`;
+ if(tab==='tx')h='<section><table>'+(txs(m).sort((a,b)=>b.d.localeCompare(a.d)).map(t=>`<tr><td>${esc(t.d.slice(8))}/${esc(t.d.slice(5,7))}<td>${esc(s.C[t.c]?.n)}<br><small>${esc(t.w)} ${esc(t.n)}</small><td class="${s.C[t.c]?.g[0]==='i'?'good':''}"><b>${fmt(t.a)}</b><td><button data-edit="${esc(t.id)}">עריכה</button> <button data-del="${esc(t.id)}">מחיקה</button>`).join('')||'<tr><td>אין תנועות בחודש הזה.')+'</table></section>';
+ if(tab==='set')h=`<section><h2>שמות בני הזוג</h2><div class="row"><input data-who="n1" value="${esc(data.settings?.n1||'אביתר')}"><input data-who="n2" value="${esc(data.settings?.n2||'נעם')}"></div></section>${home?'<section><h2>שיתוף התקציב</h2><p>הזינו את כתובת ה-Gmail של בן או בת הזוג, לפני הכניסה הראשונה שלהם.</p><button data-act="invite">הוספת שותף</button></section>':''}`+`<section><h2>גיבוי וייצוא</h2><div class="row"><button data-act="json">ייצוא JSON</button><label>ייבוא JSON <input type="file" id="imp" accept=".json"></label><button data-act="csv">ייצוא CSV לאקסל</button></div></section>`+
+  Object.keys(G).map(g=>`<section><h2>${G[g]}</h2>${Object.entries(s.C).filter(x=>x[1].g===g).map(([id,c])=>`<div class="row"><input data-name="${esc(id)}" value="${esc(c.n)}"><label><input type="checkbox" data-hide="${esc(id)}" ${c.h?'checked':''}> מוסתר</label></div>`).join('')}<button data-new="${g}">+ סעיף חדש</button></section>`).join('');
+ $('view').innerHTML=h;
+}
+// לא מרעננים בזמן הקלדה, כדי לא לאבד טקסט שמגיע מהמכשיר השני
+const refresh=()=>{if(!$('view').contains(document.activeElement)||!document.activeElement.matches('input:not([type=checkbox],[type=file])'))render()};
+$('view').addEventListener('focusout',()=>setTimeout(refresh));
+
+function fillCats(){const g=(f.io.value)+(f.t.value);f.c.innerHTML=Object.entries(cats()).filter(([,c])=>c.g===g&&!c.h).map(([id,c])=>`<option value="${esc(id)}">${esc(c.n)}</option>`).join('')}
+let editing=null;
+function openTx(id){f.reset();editing=id?{id,m:month()}:null;
+ const t=id&&data[month()].tx[id];
+ const today=new Date(Date.now()-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+ f.d.value=t?t.d:(today.startsWith(month())?today:month()+'-01');
+ f.w.value=t?t.w:(localStorage.getItem('who')||'משותף');
+ if(t){const g=cats()[t.c].g;f.io.value=g[0];f.t.value=g[1];f.a.value=t.a;f.n.value=t.n}
+ fillCats();if(t)f.c.value=t.c;dlg.showModal()}
+f.io.onchange=f.t.onchange=fillCats;
+$('addBtn').onclick=()=>openTx();
+f.onsubmit=()=>{const m=f.d.value.slice(0,7),id=editing?.id||crypto.randomUUID();
+ if(editing&&editing.m!==m)save(editing.m,{tx:{[id]:null}});
+ save(m,{tx:{[id]:{a:+f.a.value,c:f.c.value,w:f.w.value,d:f.d.value,n:f.n.value}}});
+ localStorage.setItem('who',f.w.value)};
+
+function download(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;a.click()}
+document.body.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,m=month();
+ if(d.tab){tab=d.tab;render()}
+ if(d.edit)openTx(d.edit);
+ if(d.del&&confirm('למחוק את התנועה?'))save(m,{tx:{[d.del]:null}});
+ if(d.new){const n=prompt('שם הסעיף');if(n)save('settings',{cats:{['c'+Date.now()]:{n,g:d.new}}})}
+ if(d.act==='copy'){const p=data[prevMonth(m)]?.plan;if(!p)alert('אין יעדים בחודש הקודם');else if(confirm('להחליף את יעדי החודש?'))save(m,{plan:p})}
+ if(d.act==='invite'){const x=prompt('כתובת Gmail')?.trim().toLowerCase();if(x)home.update({members:firebase.firestore.FieldValue.arrayUnion(x)}).then(()=>alert('נוסף')).catch(e=>alert(e.message))}
+ if(d.act==='json')download('budget.json',JSON.stringify(data));
+ if(d.act==='csv'){const C=cats(),q=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+  const rows=[['חודש','תאריך','סוג','סעיף','סכום בפועל','מתוכנן','מי','הערה']];
+  Object.keys(data).filter(k=>k!=='settings').sort().forEach(k=>{
+   txs(k).forEach(t=>rows.push([k,t.d,G[C[t.c]?.g],C[t.c]?.n,t.a,'',t.w,t.n]));
+   Object.entries(data[k].plan||{}).forEach(([c,v])=>rows.push([k,'',G[C[c]?.g],C[c]?.n,'',v]))});
+  download('budget.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n'))}
+});
+$('view').addEventListener('change',async e=>{const t=e.target,d=t.dataset,m=month();
+ if(d.plan)save(m,{plan:{[d.plan]:+t.value}});
+ if(d.who){save('settings',{[d.who]:t.value.trim()});names()}
+ if(t.id==='goal'){save(m,{goal:+t.value});save('settings',{goal:+t.value})}
+ if(d.name&&t.value.trim())save('settings',{cats:{[d.name]:{...cats()[d.name],n:t.value.trim()}}});
+ if(d.hide)save('settings',{cats:{[d.hide]:{...cats()[d.hide],h:t.checked}}});
+ if(t.id==='imp')try{const j=JSON.parse(await t.files[0].text());
+  if(confirm('למזג את הקובץ לנתונים הקיימים?'))for(const k in j)if(/^(settings|\d{4}-\d{2})$/.test(k))save(k,j[k])}catch(x){alert('הקובץ אינו JSON תקין')}
+});
+
+for(let i=1;i<=12;i++)mm.add(new Option(new Date(2000,i-1).toLocaleString('he',{month:'long'}),String(i).padStart(2,'0')));
+for(let y=now.getFullYear()-5;y<=now.getFullYear()+5;y++)yy.add(new Option(y,y));
+mm.value=String(now.getMonth()+1).padStart(2,'0');yy.value=now.getFullYear();
+mm.onchange=yy.onchange=render;
+
+let home=null;
+if(FIREBASE_CONFIG){
+ data={};gate.hidden=false;
+ firebase.initializeApp(FIREBASE_CONFIG);
+ const auth=firebase.auth(),db=firebase.firestore();let stop;
+ db.enablePersistence().catch(()=>{});
+ enter.onclick=()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>alert(e.message));
+ auth.onAuthStateChanged(async u=>{user=u;stop?.();col=null;home=null;data={};gate.hidden=!!u;
+  if(!u)return render();
+  try{
+   const email=u.email.toLowerCase();
+   const found=(await db.collection('homes').where('members','array-contains',email).get()).docs;
+   // הזמנה לתקציב של מישהו אחר קודמת לתקציב האישי
+   home=(found.find(d=>d.id!==u.uid)||found[0])?.ref;
+   if(!home){home=db.collection('homes').doc(u.uid);await home.set({members:[email]})}
+   col=home.collection('months');
+   stop=col.onSnapshot({includeMetadataChanges:true},q=>{
+    data={};q.forEach(d=>data[d.id]=d.data());
+    $('sync').innerHTML=(q.metadata.fromCache||q.metadata.hasPendingWrites?'⏳ ':'☁ ')+esc(email)+' <button id="out">יציאה</button>';
+    $('out').onclick=()=>auth.signOut();names();refresh()},e=>alert(e.message));
+  }catch(e){alert('הכניסה נכשלה: '+e.message)}});
+}else $('sync').innerHTML='<small>שמירה מקומית בלבד (ללא סנכרון)</small>';
+names();
+render();
+</script>
+</body>
+</html>
